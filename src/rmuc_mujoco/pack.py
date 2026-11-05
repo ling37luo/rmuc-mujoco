@@ -21,7 +21,8 @@ from .livery import (
     SOURCE_SURFACE_GUIDE_KIND,
     mask_rulebook_page_edge,
 )
-from .mesh_chunks import MESH_CHUNK_FACES, MeshChunkError, obj_face_count, split_obj
+from .mesh_chunks import MESH_CHUNK_FACES, MeshChunkError, split_obj
+from .planar_mesh import PLANE_TOLERANCE_M, simplify_flat_patches
 from .seasons import source_for_step
 from .wall_tip_repair import validate_wall_tip_repair_record
 
@@ -46,6 +47,9 @@ SURFACE_GUIDE_TEXTURE_FILE = "visual/official_rulebook_v2_overhead_surface.png"
 SURFACE_GUIDE_MESH_FILE = "visual/rmuc2026_surface_guide.obj"
 SURFACE_GUIDE_MESH_CHUNK_FILE = "visual/rmuc2026_surface_guide__chunk{index}.obj"
 SURFACE_GUIDE_CHUNK_FACES = MESH_CHUNK_FACES
+# Pieces at most this wide keep the bounding spheres MuJoCo sizes the scene
+# and its shadow map from inside the field's own (8 pieces in either season).
+SURFACE_GUIDE_MAX_PIECE_SPAN_M = 10.0
 SURFACE_GUIDE_GEOM_NAME = "rmuc2026_surface_guide"
 SURFACE_GUIDE_GEOM_GROUP = 4
 SURFACE_GUIDE_BAKED_CONTENT = SOURCE_BAKED_SCENE_CONTENT
@@ -538,17 +542,19 @@ def _surface_guide_local_error_bounds(
 
 
 def _split_surface_guide_mesh(staging: Path, mesh_path: Path) -> list[dict[str, object]]:
-    """Split a large guide mesh in place and return its further chunks.
+    """Split a large or wide guide mesh in place and return its further chunks.
 
     The first chunk keeps the guide's file, mesh and geom names.
     """
 
-    if obj_face_count(mesh_path) <= SURFACE_GUIDE_CHUNK_FACES:
-        return []
     try:
-        pieces = split_obj(mesh_path, SURFACE_GUIDE_CHUNK_FACES)
+        pieces = split_obj(
+            mesh_path, SURFACE_GUIDE_CHUNK_FACES, max_span=SURFACE_GUIDE_MAX_PIECE_SPAN_M
+        )
     except MeshChunkError as exc:
         raise ExportBlocked(f"surface_guide网格分块失败：{exc}") from exc
+    if len(pieces) == 1:
+        return []
     mesh_path.write_text(pieces[0][0], encoding="ascii")
     chunks: list[dict[str, object]] = []
     for index, (text, faces) in enumerate(pieces[1:], start=1):
@@ -573,7 +579,8 @@ def _write_surface_guide_mesh(
     remaining bad cells are omitted rather than drawing false raised bridges
     or intersecting the terrain. Discontinuity gaps are a known visual limit,
     while the complete RGB texture remains available on retained cells. Texture
-    alpha never selects geometry.
+    alpha never selects geometry. Flat patches are then written over fewer
+    vertices, which moves no surface point, vertex normal or texture coordinate.
     """
 
     try:
@@ -810,30 +817,15 @@ def _write_surface_guide_mesh(
     used_rows, used_columns = np.nonzero(used_vertices)
     vertex_indices[used_rows, used_columns] = np.arange(1, len(used_rows) + 1)
 
-    lines = ["o rmuc2026_surface_guide"]
-    lines.extend(
-        f"v {quarter_x[column]:.9g} {quarter_y[row]:.9g} "
-        f"{quarter_height[row, column] + SURFACE_GUIDE_CLEARANCE_M:.9g}"
-        for row, column in zip(used_rows, used_columns)
-    )
-    span = bounds[1] - bounds[0]
-    lines.extend(
-        f"vt {float(np.clip((quarter_x[column] - bounds[0, 0]) / span[0], 0.0, 1.0)):.9g} "
-        f"{float(np.clip((quarter_y[row] - bounds[0, 1]) / span[1], 0.0, 1.0)):.9g}"
-        for row, column in zip(used_rows, used_columns)
-    )
+    cell_faces: list[tuple[int, int, int]] = []
 
     def append_cell(row: int, column: int, stride: int) -> None:
-        lower_left = int(vertex_indices[row, column])
-        lower_right = int(vertex_indices[row, column + stride])
-        upper_left = int(vertex_indices[row + stride, column])
-        upper_right = int(vertex_indices[row + stride, column + stride])
-        lines.append(
-            f"f {lower_left}/{lower_left} {lower_right}/{lower_right} {upper_right}/{upper_right}"
-        )
-        lines.append(
-            f"f {lower_left}/{lower_left} {upper_right}/{upper_right} {upper_left}/{upper_left}"
-        )
+        lower_left = int(vertex_indices[row, column]) - 1
+        lower_right = int(vertex_indices[row, column + stride]) - 1
+        upper_left = int(vertex_indices[row + stride, column]) - 1
+        upper_right = int(vertex_indices[row + stride, column + stride]) - 1
+        cell_faces.append((lower_left, lower_right, upper_right))
+        cell_faces.append((lower_left, upper_right, upper_left))
 
     for row, column in zip(*np.nonzero(coarse_visible)):
         append_cell(4 * int(row), 4 * int(column), 4)
@@ -841,6 +833,30 @@ def _write_surface_guide_mesh(
         append_cell(2 * int(row), 2 * int(column), 2)
     for row, column in zip(*np.nonzero(quarter_visible)):
         append_cell(int(row), int(column), 1)
+
+    # About half of the faces lie inside flat patches, which keep only the
+    # vertices their outline and shading need.
+    used_heights = quarter_height[used_rows, used_columns] + SURFACE_GUIDE_CLEARANCE_M
+    try:
+        kept, triangles = simplify_flat_patches(
+            np.column_stack((quarter_x[used_columns], quarter_y[used_rows], used_heights)),
+            np.asarray(cell_faces),
+        )
+    except (RuntimeError, ValueError) as exc:
+        raise ExportBlocked(f"surface_guide平面合并失败：{exc}") from exc
+    kept_rows, kept_columns, kept_heights = used_rows[kept], used_columns[kept], used_heights[kept]
+    lines = ["o rmuc2026_surface_guide"]
+    lines.extend(
+        f"v {quarter_x[column]:.9g} {quarter_y[row]:.9g} {height:.9g}"
+        for row, column, height in zip(kept_rows, kept_columns, kept_heights)
+    )
+    span = bounds[1] - bounds[0]
+    lines.extend(
+        f"vt {float(np.clip((quarter_x[column] - bounds[0, 0]) / span[0], 0.0, 1.0)):.9g} "
+        f"{float(np.clip((quarter_y[row] - bounds[0, 1]) / span[1], 0.0, 1.0)):.9g}"
+        for row, column in zip(kept_rows, kept_columns)
+    )
+    lines.extend(f"f {a}/{a} {b}/{b} {c}/{c}" for a, b, c in (triangles + 1).tolist())
     coarse_visible_count = int(np.count_nonzero(coarse_visible))
     fine_visible_count = int(np.count_nonzero(fine_visible))
     quarter_visible_count = int(np.count_nonzero(quarter_visible))
@@ -894,8 +910,10 @@ def _write_surface_guide_mesh(
         "retained_sampled_maximum_above_terrain_m": retained_maximum,
         "maximum_cell_height_delta_m": SURFACE_GUIDE_MAXIMUM_CELL_HEIGHT_DELTA_M,
         "maximum_surface_slope": SURFACE_GUIDE_MAXIMUM_SURFACE_SLOPE,
-        "vertices": int(np.count_nonzero(used_vertices)),
-        "faces": face_count,
+        "vertices": len(kept),
+        "faces": len(triangles),
+        "faces_before_flat_patches": face_count,
+        "flat_patch_tolerance_m": PLANE_TOLERANCE_M,
         "omitted_cells": fully_omitted_cells,
         "cell_count": cell_count,
         "coarse_visible_cells": coarse_visible_count,

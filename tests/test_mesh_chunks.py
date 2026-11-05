@@ -83,3 +83,22 @@ def test_a_mesh_with_normals_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(MeshChunkError, match="normals"):
         split_obj(path, 1)
+
+
+def test_pieces_can_be_bounded_in_span(tmp_path: Path) -> None:
+    path = _grid_obj(tmp_path / "grid.obj", 10, uv=True)
+    whole = triangles(path.read_text(encoding="ascii"))
+
+    pieces = split_obj(path, 1_000, max_span=4.0)
+    tiny = split_obj(path, 1_000, max_span=0.01)
+
+    assert len(pieces) > 1 and sum(faces for _text, faces in pieces) == 200
+    assert sorted(face for text, _faces in pieces for face in triangles(text)) == sorted(whole)
+    for text, _faces in pieces:
+        centres = [
+            [sum(float(corner[0].split()[axis]) for corner in face) / 3 for axis in (1, 2)]
+            for face in triangles(text)
+        ]
+        assert all(max(c[a] for c in centres) - min(c[a] for c in centres) <= 4.0 for a in (0, 1))
+    # Halving stops before a piece would fall below two faces.
+    assert min(faces for _text, faces in tiny) >= 2

@@ -4,6 +4,17 @@ User-visible changes by release. Generated field packs and official assets are
 built locally and are not included in releases. Passing individual scenarios
 does not remove the full field's `DRAFT_BLOCKED` status.
 
+## [Unreleased]
+
+- The rulebook livery is written over fewer vertices. Inside flat patches only
+  the vertices their outline and shading need remain, so no surface point,
+  vertex normal or texture coordinate moves (RMUC 2026: 516,046 to 282,316
+  faces and 40 to 23 MB; RMUC 2027: 461,984 to 257,890 faces). With the
+  livery on, `full` renders about 12% faster with flat lighting and 28% faster
+  with shadows. Livery pieces are now at most 10 m wide, so the scene extent
+  that sizes the shadow map stays as before. The pack format is unchanged;
+  packs exported before keep their livery.
+
 ## [2.1.2] - 2026-10-21
 
 - Fixed: with a split livery (packs exported by 2.1.1), the display controller

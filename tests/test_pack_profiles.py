@@ -48,6 +48,7 @@ from rmuc_mujoco.livery import (
     GROUND_MARKING_RETAINED_CONTENT,
 )
 from rmuc_mujoco.lite_profile import export_interactive_lite_pack
+from rmuc_mujoco.mesh_chunks import obj_face_count
 from rmuc_mujoco.perimeter_fence import (
     FENCE_NAMES,
     HEIGHTFIELD_EDGE_FENCE_SCHEMA,
@@ -936,6 +937,13 @@ def test_surface_guide_uses_five_centimetre_exact_xy_sampling(tmp_path: Path) ->
     last = [float(value) for value in vertices[-1].split()[1:]]
     assert first == pytest.approx([0.013, 0.017, 0.1 * 0.013 + 0.2 * 0.017 + 0.005])
     assert last == pytest.approx([0.987, 0.983, 0.1 * 0.987 + 0.2 * 0.983 + 0.005])
+    # One plane: only its outline vertices stay, each with its own texture point.
+    assert report["faces"] < report["faces_before_flat_patches"] / 4
+    texcoords = [
+        [float(value) for value in line.split()[1:]] for line in lines if line[:3] == "vt "
+    ]
+    positions = np.asarray([[float(value) for value in line.split()[1:3]] for line in vertices])
+    np.testing.assert_allclose(texcoords, (positions - bounds[0]) / (bounds[1] - bounds[0]))
 
 
 def test_surface_guide_height_sampler_matches_mujoco_diagonal_on_saddle() -> None:
@@ -977,11 +985,12 @@ def test_surface_guide_keeps_high_surfaces_and_omits_only_height_jumps(tmp_path:
 
     assert 0 < report["height_discontinuity_filtered_cells"] < report["cell_count"]
     assert report["visible_area_fraction"] < 1.0
-    assert report["faces"] == 2 * (
+    assert report["faces_before_flat_patches"] == 2 * (
         report["coarse_visible_cells"]
         + report["refined_visible_subcells"]
         + report["local_visible_subcells"]
     )
+    assert report["faces"] < report["faces_before_flat_patches"]
     vertices = [
         float(line.split()[3])
         for line in (tmp_path / "guide.obj").read_text(encoding="ascii").splitlines()
@@ -1056,12 +1065,19 @@ def test_surface_guide_rejects_hidden_pit_and_seals_refined_coarse_seam(tmp_path
         max(vertex[0] for vertex in face) <= 0.025 and max(vertex[1] for vertex in face) <= 0.025
         for face in faces
     )  # no triangle drapes over the pit
-    assert any(
-        min(vertex[0] for vertex in face) >= 0.05
-        and max(vertex[0] for vertex in face) == pytest.approx(0.1)
-        and max(vertex[1] for vertex in face) <= 0.05
-        for face in faces
-    )  # adjacent coarse cell remains intact
+
+    def covers(x: float, y: float) -> bool:
+        for (ax, ay, _az), (bx, by, _bz), (cx, cy, _cz) in faces:
+            sides = (
+                (bx - ax) * (y - ay) - (by - ay) * (x - ax),
+                (cx - bx) * (y - by) - (cy - by) * (x - bx),
+                (ax - cx) * (y - cy) - (ay - cy) * (x - cx),
+            )
+            if min(sides) >= 0.0:
+                return True
+        return False
+
+    assert covers(0.075, 0.025)  # the adjacent coarse cell remains visible
     seam = {
         round(vertex[1], 6): vertex[2]
         for vertex in vertex_positions
@@ -1320,8 +1336,10 @@ def test_a_large_livery_is_split_into_chunks_with_its_triangles(
 
 
 def test_a_livery_chunk_unlike_the_guide_is_refused(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(pack_module, "SURFACE_GUIDE_CHUNK_FACES", 100)
     source = _synthetic_source_build(tmp_path / "source", include_surface_guide=True)
+    export_runtime_asset_pack(source, tmp_path / "whole", include_surface_guide=True)
+    faces = obj_face_count(tmp_path / "whole" / "visual/rmuc2026_surface_guide.obj")
+    monkeypatch.setattr(pack_module, "SURFACE_GUIDE_CHUNK_FACES", faces // 3 + 1)
     output = tmp_path / "pack"
     export_runtime_asset_pack(source, output, include_surface_guide=True)
     text = (output / "rmuc2026_field.xml").read_text(encoding="utf-8")

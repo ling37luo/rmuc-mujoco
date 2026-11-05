@@ -30,12 +30,14 @@ def obj_face_count(path: Path) -> int:
         return sum(line.startswith(b"f ") for line in stream)
 
 
-def split_obj(path: Path, limit: int) -> list[tuple[str, int]]:
+def split_obj(path: Path, limit: int, *, max_span: float | None = None) -> list[tuple[str, int]]:
     """OBJ texts of compact pieces of at most ``limit`` faces.
 
     Each piece keeps its faces in file order.  Faces may reference texture
-    coordinates (``v/vt``).  Median halving keeps every piece above half the
-    limit, well clear of MuJoCo's four-vertex minimum.
+    coordinates (``v/vt``).  With ``max_span``, pieces are also halved until
+    their face centres span at most ``max_span`` along every axis.  Halving
+    stops before a piece would drop below two faces, so every piece keeps
+    MuJoCo's four-vertex minimum.
     """
 
     vertices: list[str] = []
@@ -59,7 +61,7 @@ def split_obj(path: Path, limit: int) -> list[tuple[str, int]]:
         for face in faces
     ]
     pieces = []
-    for group in _halve(centroids, list(range(len(faces))), limit):
+    for group in _halve(centroids, list(range(len(faces))), limit, max_span):
         run = [faces[index] for index in sorted(group)]
         used = sorted({corner[0] for face in run for corner in face})
         new_vertex = {old: new for new, old in enumerate(used, start=1)}
@@ -77,19 +79,23 @@ def split_obj(path: Path, limit: int) -> list[tuple[str, int]]:
     return pieces
 
 
-def _halve(centroids: list[list[float]], group: list[int], limit: int) -> list[list[int]]:
+def _halve(
+    centroids: list[list[float]], group: list[int], limit: int, max_span: float | None
+) -> list[list[int]]:
     """Split face indices at the median of their longest centroid axis until each fits."""
 
-    if len(group) <= limit:
-        return [group]
     spans = [
         max(centroids[i][axis] for i in group) - min(centroids[i][axis] for i in group)
         for axis in range(3)
     ]
+    if len(group) <= limit and (max_span is None or max(spans) <= max_span or len(group) < 4):
+        return [group]
     axis = spans.index(max(spans))
     ordered = sorted(group, key=lambda index: (centroids[index][axis], index))
     middle = len(ordered) // 2
-    return _halve(centroids, ordered[:middle], limit) + _halve(centroids, ordered[middle:], limit)
+    return _halve(centroids, ordered[:middle], limit, max_span) + _halve(
+        centroids, ordered[middle:], limit, max_span
+    )
 
 
 __all__ = ["MESH_CHUNK_FACES", "MeshChunkError", "obj_face_count", "split_obj"]
