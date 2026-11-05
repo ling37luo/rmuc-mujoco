@@ -4,7 +4,7 @@ User-visible changes by release. Generated field packs and official assets are
 built locally and are not included in releases. Passing individual scenarios
 does not remove the full field's `DRAFT_BLOCKED` status.
 
-## [Unreleased]
+## [2.1.3] - 2026-11-05
 
 - The rulebook livery is written over fewer vertices. Inside flat patches only
   the vertices their outline and shading need remain, so no surface point,
