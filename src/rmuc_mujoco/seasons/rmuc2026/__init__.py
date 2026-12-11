@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from .. import (
+    EXCHANGE,
     FLY_RAMPS,
     TUNNELS,
+    ExchangePropSpec,
+    ExchangeSeasonSpec,
+    ExchangeSlotSpec,
     FieldSource,
     OfficialFile,
     ReviewedRulebook,
@@ -56,6 +60,38 @@ STEP_V2_0_0 = FieldSource(
     full_visual_faces=450_000,
 )
 
+EXCHANGE_SPEC_2026 = ExchangeSeasonSpec(
+    prop=ExchangePropSpec(
+        kind="rmuc2026_energy_unit",
+        rulebook_version="V2.0.0",
+        rulebook_sha256="59d65aac5bac75fd6bbab157e224eb936b49cd2b9d60381fbe196fad635b473a",
+        rulebook_pdf_page=64,
+        rulebook_figure="4-39",
+        overall_height_m=0.150,
+        solid_end_diameter_m=0.095,
+        open_end_diameter_m=0.080,
+        nominal_mass_kg=0.400,
+        mass_range_kg=(0.350, 0.450),
+        default_friction=(1.0, 0.005, 0.0001),
+    ),
+    slot=ExchangeSlotSpec(
+        slot_kind="rmuc2026_cylindrical_cavity_proxy",
+        cavity_inner_diameter_m=0.110,
+        cavity_depth_m=0.140,
+        wall_thickness_m=0.020,
+        back_thickness_m=0.020,
+        lead_in_chamfer_depth_m=0.025,
+        lead_in_mouth_diameter_m=0.150,
+        ring_segments=16,
+        default_friction=(0.6, 0.005, 0.0001),
+    ),
+    default_slot_height_above_ground_m=0.45,
+    default_min_center_depth_m=0.045,
+    default_max_radial_offset_m=0.020,
+    default_max_axis_tilt_deg=15.0,
+    default_hold_duration_s=0.50,
+)
+
 SEASON = Season(
     id="rmuc2026",
     title="RMUC 2026",
@@ -95,6 +131,7 @@ SEASON = Season(
         overhead_pdf_page=32,
     ),
     core_battlefield_size_m=(28.0, 15.0),
-    features=frozenset({FLY_RAMPS, TUNNELS}),
+    features=frozenset({FLY_RAMPS, TUNNELS, EXCHANGE}),
     scenario_table=_scenario_table,
+    exchange_spec=EXCHANGE_SPEC_2026,
 )

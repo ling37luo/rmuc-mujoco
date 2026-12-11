@@ -291,6 +291,46 @@ the 300 mm reference. Both flight totals still match their reference exactly
 The report prints the measured treads, so the difference is visible rather than
 rounded away.
 
+## Exchange simulation (兑矿, RMUC 2026 default)
+
+The base collision heightfield is single-valued per XY, so hollow exchange
+cavities in the official CAD appear solid in terrain-only scenes. The opt-in
+`exchange_basic` scenario adds a parametric 3D exchange cavity built from
+convex wall staves, lead-in chamfer plates and a solid backstop, together with
+one or more free energy units (defaulting to RMUC 2026 rulebook Figure 4-39).
+
+Verify cavity physics on a verified pack (aligned drop-in, chamfer-guided
+offset drop-in, rim blocking and horizontal push-in):
+
+```bash
+rmuc-field exchange-check ./local-rmuc2026-field --output ./runs/exchange.json
+```
+
+Run headless or view with your own robot and controller:
+
+```bash
+rmuc-field run ./local-rmuc2026-field --scenario exchange_basic \
+  --robot ./robot.xml --controller ./controller.py:make \
+  --slot-preset horizontal --unit-count 2 --duration 4.0 \
+  --telemetry ./runs/exchange-run.json
+
+rmuc-field view ./local-rmuc2026-field --scenario exchange_basic \
+  --robot ./robot.xml --controller ./controller.py:make \
+  --slot-preset tilted_up --profile full
+```
+
+Slot orientation presets are `horizontal`, `vertical_top`, `tilted_up` and
+`angled_yaw`. Python consumers can use `compose_exchange_scene`,
+`ExchangeSession`, `ExchangeCriteria` and `ExchangeRandomization` (deterministic
+slot pose, prop pose, mass and friction randomization on `reset(seed=...)`).
+Other seasons (including RMUC 2027) or custom props can supply an explicit
+`ExchangeSeasonSpec` and optional local `prop_collision_mesh` without modifying
+the verified field pack.
+
+The parametric cavity and primitive energy-unit geometry remain approximate
+proxies (`friction_is_official: false`); they do not claim official CAD slot
+dimensions or measured competition friction.
+
 ## Ordinary slopes
 
 Inspect the available routes, then run the included four-wheel rover:

@@ -4,6 +4,27 @@ User-visible changes by release. Generated field packs and official assets are
 built locally and are not included in releases. Passing individual scenarios
 does not remove the full field's `DRAFT_BLOCKED` status.
 
+## [Unreleased]
+
+- Added opt-in 3D exchange simulation (`rmuc_mujoco.exchange`):
+  - `add_exchange_slot` builds a hollow parametric 3D cavity from convex staves,
+    lead-in chamfer plates and a solid backstop with mouth/target reference sites
+    and orientation presets (`horizontal`, `vertical_top`, `tilted_up`, `angled_yaw`).
+  - Extended `add_energy_unit` with orientation (`quat`), optional local
+    `collision_mesh` and season-extensible `ExchangePropSpec`, plus
+    `add_energy_units` for multi-prop spawning.
+  - Added `compose_exchange_scene` to combine a verified field pack (or
+    standalone floor), an external robot MJCF, one or more 3D exchange slots
+    and multiple movable energy units with exact heightfield injection.
+  - Added `ExchangeSession`, `ExchangeCriteria`, `ExchangeRandomization` and
+    `evaluate_prop_in_slot` for insertion depth, radial offset, axis tilt,
+    settling speed, hold duration and contact/penetration tracking.
+  - Registered `exchange_basic` on RMUC 2026 (with `ExchangeSeasonSpec` hooks on
+    `Season` for future RMUC 2027 dimensions) and added the `exchange-check` CLI
+    command plus `run`/`view --scenario exchange_basic`.
+- Fixed: guarded the Unix-only `resource` import in `turning.py` so the package
+  imports cleanly on Windows.
+
 ## [2.1.3] - 2026-11-05
 
 - The rulebook livery is written over fewer vertices. Inside flat patches only

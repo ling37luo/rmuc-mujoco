@@ -12,9 +12,13 @@ import hashlib
 import math
 import multiprocessing as mp
 from pathlib import Path
-import resource
 import time
 from typing import Any, Mapping, Protocol, Sequence
+
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None
 
 import numpy as np
 
@@ -568,7 +572,7 @@ def run_turn_batch(
         "failure_reasons": _merge_failure_reasons(item.get("failure_reason") for item in episodes),
         "episodes": episodes,
         "phase_spec": phase_spec.to_dict(),
-        "resource_max_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+        "resource_max_rss_bytes": _max_rss_bytes(),
         "elapsed_wall_s": elapsed,
     }
     return result
@@ -617,9 +621,15 @@ def _turn_worker(args: tuple[int, Mapping[str, Any]]) -> dict[str, Any]:
         "steps_per_second": sum(int(item["steps"]) for item in episodes) / elapsed
         if elapsed
         else None,
-        "resource_max_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+        "resource_max_rss_bytes": _max_rss_bytes(),
         "episodes": episodes,
     }
+
+
+def _max_rss_bytes() -> int | None:
+    if resource is None:
+        return None
+    return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) * 1024
 
 
 def _episode_phase_for_seed(phase: TurnPhase, seed: int) -> TurnPhase:

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 FLY_RAMPS = "fly_ramps"
 TUNNELS = "tunnels"
 HIGH_POINTS = "high_points"
+EXCHANGE = "exchange"
 
 
 @dataclass(frozen=True)
@@ -168,6 +169,60 @@ class SurfaceGuideSource:
 
 
 @dataclass(frozen=True)
+class ExchangePropSpec:
+    """Movable exchange prop envelope and mass bounds for one season."""
+
+    kind: str
+    rulebook_version: str
+    rulebook_sha256: str
+    rulebook_pdf_page: int
+    rulebook_figure: str
+    overall_height_m: float
+    solid_end_diameter_m: float
+    open_end_diameter_m: float
+    nominal_mass_kg: float
+    mass_range_kg: tuple[float, float]
+    default_friction: tuple[float, float, float] = (1.0, 0.005, 0.0001)
+
+
+@dataclass(frozen=True)
+class ExchangeSlotSpec:
+    """Parametric 3D exchange-cavity geometry for simulation and evaluation.
+
+    The cavity is built from convex staves, lead-in chamfer plates and a solid
+    backstop so props can physically enter the opening rather than colliding
+    with a single-valued 2.5D heightfield envelope.
+    """
+
+    slot_kind: str
+    cavity_inner_diameter_m: float
+    cavity_depth_m: float
+    wall_thickness_m: float = 0.020
+    back_thickness_m: float = 0.020
+    lead_in_chamfer_depth_m: float = 0.025
+    lead_in_mouth_diameter_m: float = 0.150
+    ring_segments: int = 16
+    default_friction: tuple[float, float, float] = (0.6, 0.005, 0.0001)
+    claim_boundary: str = (
+        "parametric 3D cavity proxy with convex staves and lead-in chamfer; "
+        "dimensions and friction are not official CAD or measured material values"
+    )
+
+
+@dataclass(frozen=True)
+class ExchangeSeasonSpec:
+    """Season-bound default prop, cavity and insertion criteria for exchange."""
+
+    prop: ExchangePropSpec
+    slot: ExchangeSlotSpec
+    default_slot_height_above_ground_m: float = 0.45
+    default_min_center_depth_m: float = 0.045
+    default_max_radial_offset_m: float = 0.020
+    default_max_axis_tilt_deg: float = 15.0
+    default_hold_duration_s: float = 0.50
+
+
+@dataclass(frozen=True)
 class Season:
     id: str
     title: str
@@ -180,6 +235,9 @@ class Season:
     features: frozenset[str]
     # Returns the season's scenario table; None means the core table only.
     scenario_table: Callable[[], Mapping[str, ScenarioSpec]] | None = None
+    # Season-pinned exchange prop/cavity defaults; None until a season's
+    # exchange dimensions are recorded.
+    exchange_spec: ExchangeSeasonSpec | None = None
 
     @property
     def default_source(self) -> FieldSource:
@@ -230,6 +288,10 @@ def season_of(source: FieldSource) -> Season:
 
 __all__ = [
     "DEFAULT_SEASON_ID",
+    "EXCHANGE",
+    "ExchangePropSpec",
+    "ExchangeSeasonSpec",
+    "ExchangeSlotSpec",
     "FLY_RAMPS",
     "HIGH_POINTS",
     "FieldSource",

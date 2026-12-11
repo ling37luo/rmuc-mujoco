@@ -160,6 +160,7 @@ inherits global solver options from the parent robot; check the resulting
 | `high_point_basic` | RMUC 2027 only: measured high-point levels and risers, published as climb routes |
 | `tunnel_basic` | Tunnel packs: a through and an over route per roof, told apart where the body crosses the roof |
 | `boundary_contact` | Source-screened perimeter contact and whole-rover corner approach/retreat checks |
+| `exchange_basic` | RMUC 2026 default (extensible): parametric 3D exchange cavity, multi-unit spawning and insertion/hold evaluation |
 
 The [training guide](docs/TRAINING.md) covers commands, controller interfaces
 and parallel execution. The [Isaac adapter](adapters/isaac/README.md) exports
@@ -211,4 +212,6 @@ Tests use synthetic fixtures and do not download official assets.
 台阶、墙面、围栏、隧道与可达角落已有局部接触检查，可通过 `check` 统一运行。
 RMUC 2027 的制高点由 `high-point-check` 量测并生成可攀爬路线，供
 `--scenario high_point_basic` 的 `run`/`view` 使用。
+RMUC 2026 默认提供参数化三维兑矿槽与多能量单元的 `exchange-check` 与
+`--scenario exchange_basic`（支持接入外部机器人与自定义道具网格，并预留 2027 赛季参数扩展）。
 复杂台阶组合、多层结构和任意机器人的通行能力仍不属于已验证范围。

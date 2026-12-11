@@ -14,7 +14,7 @@ import json
 from typing import Any, Mapping
 
 from .manifest import FieldAsset
-from .seasons import DEFAULT_SEASON_ID, TUNNELS, Season, get_season
+from .seasons import DEFAULT_SEASON_ID, EXCHANGE, TUNNELS, Season, get_season
 from .slope_routes import ROUTE_SCREEN
 from .slope_progress import SLOPE_TRAVERSAL_RULE
 
@@ -181,12 +181,37 @@ TUNNEL_SCENARIO = ScenarioSpec(
 )
 
 
+# Offered on every season with registered exchange prop/cavity defaults.
+EXCHANGE_SCENARIO = ScenarioSpec(
+    "exchange_basic",
+    "collision_only",
+    "parametric 3D exchange cavity and movable energy-unit insertion evaluation",
+    {
+        "selector": "parametric_exchange_station",
+        "visual": "omitted",
+        "cavity_proxy": "convex_staves_with_lead_in_chamfer",
+        "command": "exchange-check",
+    },
+    {
+        "strategy": "screened_flat_or_caller_anchor",
+        "slot_presets": ["horizontal", "vertical_top", "tilted_up", "angled_yaw"],
+        "goal": "insert_energy_unit_into_3d_cavity_and_hold",
+        "dynamic_proxy_is_official_cad": False,
+        "robot_manipulation_separate_from_cavity_check": True,
+    },
+    (),
+    ("human_view", "viewer", "mujoco"),
+)
+
+
 def scenarios_for(season: Season) -> Mapping[str, ScenarioSpec]:
     """The scenario table offered on fields of ``season``."""
 
     table = BASE_SCENARIOS if season.scenario_table is None else season.scenario_table()
     if season.has(TUNNELS):
         table = {**table, TUNNEL_SCENARIO.scenario_id: TUNNEL_SCENARIO}
+    if season.has(EXCHANGE):
+        table = {**table, EXCHANGE_SCENARIO.scenario_id: EXCHANGE_SCENARIO}
     return table
 
 

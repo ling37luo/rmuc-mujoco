@@ -161,6 +161,7 @@ def test_scenarios_cli_lists_public_registry(capsys) -> None:
         "fly_ramp_south",
         "boundary_contact",
         "tunnel_basic",
+        "exchange_basic",
     ]
 
 

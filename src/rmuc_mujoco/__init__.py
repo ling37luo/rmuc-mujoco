@@ -22,7 +22,26 @@ from .download import (
 )
 from .display import FieldDisplayController
 from .control import ControlCallback, NoOpController, load_controller
-from .energy_unit import add_energy_unit, load_field_with_energy_unit
+from .energy_unit import (
+    add_energy_unit,
+    add_energy_units,
+    default_energy_unit_spec,
+    load_field_with_energy_unit,
+)
+from .exchange import (
+    SLOT_PRESET_EULER_DEG,
+    ExchangeCriteria,
+    ExchangePose,
+    ExchangeRandomization,
+    ExchangeSession,
+    PropSlotEvaluation,
+    add_exchange_slot,
+    compose_exchange_scene,
+    default_exchange_season_spec,
+    evaluate_prop_in_slot,
+    run_exchange_check,
+    slot_pose_for_preset,
+)
 from .errors import (
     AssetIntegrityError,
     ManifestError,
@@ -168,11 +187,25 @@ __all__ = [
     "apply_friction_preset",
     "audit_fly_ramp_source_overlap",
     "add_energy_unit",
+    "add_energy_units",
+    "add_exchange_slot",
     "build_from_official_step",
     "build_runtime_asset_pack",
+    "compose_exchange_scene",
     "compose_with_robot",
     "compose_training_region_with_robot",
+    "default_energy_unit_spec",
+    "default_exchange_season_spec",
     "download_official_step",
+    "evaluate_prop_in_slot",
+    "ExchangeCriteria",
+    "ExchangePose",
+    "ExchangeRandomization",
+    "ExchangeSession",
+    "PropSlotEvaluation",
+    "SLOT_PRESET_EULER_DEG",
+    "run_exchange_check",
+    "slot_pose_for_preset",
     "field_bounds",
     "fly_cases",
     "fly_route_descriptor",

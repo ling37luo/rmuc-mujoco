@@ -22,6 +22,12 @@ from .download import (
 )
 from .display import FieldDisplayController
 from .energy_unit import load_field_with_energy_unit
+from .exchange import (
+    SLOT_PRESET_EULER_DEG,
+    ExchangeSession,
+    compose_exchange_scene,
+    run_exchange_check,
+)
 from .errors import Rmuc2026Error
 from .manifest import DEFAULT_RUNTIME_PROFILE, RUNTIME_PROFILE_NAMES, FieldAsset, verify_asset
 from .lite_profile import export_interactive_lite_pack
@@ -225,6 +231,15 @@ def build_parser() -> argparse.ArgumentParser:
     energy_unit.add_argument("x", type=float)
     energy_unit.add_argument("y", type=float)
     energy_unit.add_argument("--steps", type=int, default=1000)
+    exchange_check = commands.add_parser(
+        "exchange-check",
+        help="verify parametric 3D exchange-cavity insertion, chamfer guidance and blocking",
+    )
+    exchange_check.add_argument("asset", type=Path)
+    exchange_check.add_argument("--x", type=float, help="optional anchor x coordinate in m")
+    exchange_check.add_argument("--y", type=float, help="optional anchor y coordinate in m")
+    exchange_check.add_argument("--profiles", choices=RUNTIME_PROFILE_NAMES, nargs="+")
+    exchange_check.add_argument("--output", type=Path, help="write the check report as JSON")
     scenarios = commands.add_parser("scenarios", help="list the public field scenario registry")
     scenarios.add_argument(
         "--asset", type=Path, help="bind the registry to a verified runtime pack"
@@ -241,6 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
             "fly_ramp_north",
             "fly_ramp_south",
             "boundary_contact",
+            "exchange_basic",
         ),
     )
     scenarios.add_argument("--profile", choices=RUNTIME_PROFILE_NAMES)
@@ -359,6 +375,7 @@ def build_parser() -> argparse.ArgumentParser:
             "fly_ramp",
             "fly_ramp_north",
             "fly_ramp_south",
+            "exchange_basic",
         ),
         default="turn_basic",
     )
@@ -411,6 +428,20 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--trajectory-dir", type=Path, help="optional slope episode trajectories (50 Hz)"
     )
+    run.add_argument(
+        "--slot-preset",
+        choices=tuple(SLOT_PRESET_EULER_DEG),
+        default="horizontal",
+        help="exchange_basic slot orientation preset",
+    )
+    run.add_argument(
+        "--unit-count",
+        type=int,
+        default=1,
+        help="number of movable energy units for exchange_basic",
+    )
+    run.add_argument("--exchange-x", type=float, help="optional exchange anchor x in m")
+    run.add_argument("--exchange-y", type=float, help="optional exchange anchor y in m")
     view = commands.add_parser("view")
     view.add_argument("asset", type=Path)
     view.add_argument("--robot", type=Path, help="user-owned robot MJCF to attach to the field")
@@ -428,9 +459,24 @@ def build_parser() -> argparse.ArgumentParser:
             "fly_ramp_north",
             "fly_ramp_south",
             "boundary_contact",
+            "exchange_basic",
         ),
         default="full_eval",
     )
+    view.add_argument(
+        "--slot-preset",
+        choices=tuple(SLOT_PRESET_EULER_DEG),
+        default="horizontal",
+        help="exchange_basic slot orientation preset",
+    )
+    view.add_argument(
+        "--unit-count",
+        type=int,
+        default=1,
+        help="number of movable energy units for exchange_basic",
+    )
+    view.add_argument("--exchange-x", type=float, help="optional exchange anchor x in m")
+    view.add_argument("--exchange-y", type=float, help="optional exchange anchor y in m")
     view.add_argument(
         "--headless", action="store_true", help="run physics without opening a viewer"
     )
@@ -1025,6 +1071,32 @@ def main(argv: list[str] | None = None) -> int:
                 if args.telemetry is None:
                     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
                     args.telemetry = Path("runs") / f"fly_batch_{stamp}.json"
+            elif args.scenario == "exchange_basic":
+                if (args.exchange_x is None) != (args.exchange_y is None):
+                    raise ValueError("--exchange-x and --exchange-y must be given together")
+                anchor_xy = (
+                    (args.exchange_x, args.exchange_y)
+                    if args.exchange_x is not None and args.exchange_y is not None
+                    else None
+                )
+                duration_s = 4.0 if args.duration is None else float(args.duration)
+                if not math.isfinite(duration_s) or duration_s < 0.0:
+                    raise ValueError("--duration must be non-negative and finite")
+                session = ExchangeSession(
+                    args.asset,
+                    robot_xml=args.robot,
+                    controller=args.controller,
+                    slot_preset=args.slot_preset,
+                    unit_count=args.unit_count,
+                    anchor_xy_m=anchor_xy,
+                    profile=args.profile,
+                    seed=args.seed,
+                    mode="policy",
+                )
+                session.reset(seed=args.seed)
+                steps = max(0, int(round(duration_s / float(session.model.opt.timestep))))
+                payload = session.run(steps)
+                payload["status"] = payload["physics_status"]
             else:
                 if args.robot is None:
                     raise ValueError("turn_basic requires --robot ROBOT.xml")
@@ -1138,6 +1210,18 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             return 0
+        if args.command == "exchange-check":
+            if (args.x is None) != (args.y is None):
+                raise ValueError("--x and --y must be given together")
+            anchor_xy = (args.x, args.y) if args.x is not None and args.y is not None else None
+            report = run_exchange_check(
+                asset,
+                anchor_xy_m=anchor_xy,
+                profiles=args.profiles,
+                output=args.output,
+            )
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0 if report["status"] == "PASS" else 2
         if args.command == "energy-unit-probe":
             if args.steps <= 0:
                 raise ValueError("--steps must be positive")
@@ -1210,7 +1294,55 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--control policy requires --robot and --controller")
         if args.control == "policy" and args.controller is None:
             raise ValueError("--control policy requires --controller module:object")
-        if args.robot is None:
+        if args.scenario == "exchange_basic":
+            if (args.exchange_x is None) != (args.exchange_y is None):
+                raise ValueError("--exchange-x and --exchange-y must be given together")
+            anchor_xy = (
+                (args.exchange_x, args.exchange_y)
+                if args.exchange_x is not None and args.exchange_y is not None
+                else None
+            )
+            if args.robot is None and args.control == "policy":
+                raise ValueError("--control policy requires --robot and --controller")
+            if args.control == "policy" and args.controller is None:
+                raise ValueError("--control policy requires --controller module:object")
+            if args.headless:
+                if args.steps < 0:
+                    raise ValueError("--steps must be non-negative")
+                session = ExchangeSession(
+                    asset,
+                    robot_xml=args.robot,
+                    controller=args.controller,
+                    slot_preset=args.slot_preset,
+                    unit_count=args.unit_count,
+                    anchor_xy_m=anchor_xy,
+                    profile=args.profile,
+                    friction_preset=args.friction_preset,
+                    mode=args.control,
+                )
+                report = session.run(args.steps, record_telemetry=args.telemetry is not None)
+                if args.telemetry is not None:
+                    telemetry_path = args.telemetry.expanduser().resolve()
+                    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+                    telemetry_path.write_text(
+                        json.dumps(session.recorder.rows, indent=2, sort_keys=True) + "\n",
+                        encoding="utf-8",
+                    )
+                    report["telemetry"] = str(telemetry_path)
+                else:
+                    report["telemetry"] = None
+                print(json.dumps(report, indent=2, sort_keys=True))
+                return 0 if report["physics_status"] == "PASS" else 2
+            model, data, _ = compose_exchange_scene(
+                asset,
+                robot_xml=args.robot,
+                slot_preset=args.slot_preset,
+                unit_count=args.unit_count,
+                anchor_xy_m=anchor_xy,
+                profile=args.profile,
+                friction_preset=args.friction_preset,
+            )
+        elif args.robot is None:
             model, data = load_model(
                 asset,
                 profile=args.profile,
